@@ -9,6 +9,16 @@ def row(key, day, name, dob, device, sim, payout):
 
 
 class DetectorTests(unittest.TestCase):
+    def test_family_handset_and_surname_first_retry(self):
+        d = Detector(.25, .70)
+        for i, name in enumerate(("Anu Das", "Bina Das", "Chitra Das"), 1):
+            item = row(str(i), i, name, f"198{i}-01-01", "home", str(i), str(i))
+            self.assertFalse(d.batch([item])[0]["review"])
+        later = dict(item, application_id="4", name="Das, Chitra", ts="2026-01-04T10:00:00")
+        self.assertFalse(d.batch([later])[0]["review"])
+        unrelated = dict(later, application_id="5", dob="1970-03-03", ts="2026-01-05T10:00:00")
+        self.assertTrue(d.batch([unrelated])[0]["review"])
+
     def test_dotted_initial_is_a_possible_retry(self):
         detector = Detector(threshold=.4, cluster_threshold=.7)
         first = row("1", 1, "Priya Rao", "1980-01-01", "a", "s", "p")

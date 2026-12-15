@@ -9,7 +9,12 @@ FIELDS = ("payout_account_hash", "device_id", "sim_hash")
 
 
 def profile(row):
-    return (" ".join(row["name"].lower().split()), row["dob"])
+    name = row["name"].casefold().strip()
+    if name.count(",") == 1:
+        surname, given = name.split(",")
+        if surname.strip() and given.strip():
+            name = given + " " + surname
+    return (" ".join(name.split()), row["dob"])
 
 
 def compatible(a, b):
@@ -85,8 +90,6 @@ class Detector:
             score += 0.08
         if phone:
             score += 0.05
-        if len(phone_profiles) >= 2:
-            score += 0.25
         if distinct and any(k not in distinct for k in linked):
             score += 0.12
         if distinct:
@@ -107,14 +110,15 @@ class Detector:
         bridges = self.bridge_support(row, hits)
         if bridges:
             score += 0.25
-        elif phone_profiles and not distinct:
-            # Separate a new profile on a recently shared phone from a known retry.
-            known_retry = any(retry(row, self.rows[k]) for _, k in hits)
-            recent = any((datetime.fromisoformat(row["ts"]) -
-                          datetime.fromisoformat(self.rows[k]["ts"])).total_seconds() <= 3600
-                         for k in phone)
-            if recent and not known_retry:
-                score += 0.10
+        elif phone_profiles and not distinct and not any(retry(row, self.rows[k]) for _, k in hits):
+            # Handset reuse alone is common. Scale its contribution gradually
+            # by distinct payout destinations; retries add no extra destinations.
+            accounts = {self.rows[k][FIELDS[0]] for k in self.index["device_id"][row["device_id"]]
+                        if retry(row, self.rows[k]) == 0}
+            score += 0.02 * min(8, len(accounts))
+            if any(self.rows[k]["device_id"] != row["device_id"] and
+                   retry(row, self.rows[k]) == 0 for k in self.index["sim_hash"][row["sim_hash"]]):
+                score += 0.16
         score = round(min(score, 0.99), 4)
         for middle, end in bridges:
             linked.update((middle, end))
