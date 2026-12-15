@@ -137,7 +137,9 @@ def main():
     parser.add_argument("--input", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--events")
-    parser.add_argument("--config", help="Frozen JSON threshold settings")
+    from pathlib import Path
+    parser.add_argument("--config", default=Path(__file__).with_name("thresholds.json"),
+                        help="Frozen JSON threshold settings")
     args = parser.parse_args()
     with open(args.input, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
