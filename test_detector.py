@@ -9,6 +9,15 @@ def row(key, day, name, dob, device, sim, payout):
 
 
 class DetectorTests(unittest.TestCase):
+    def test_dotted_initial_is_a_possible_retry(self):
+        detector = Detector(threshold=.4, cluster_threshold=.7)
+        first = row("1", 1, "Priya Rao", "1980-01-01", "a", "s", "p")
+        detector.batch([first])
+        second = row("2", 2, "P. Rao", "1980-01-01", "b", "s", "p")
+        self.assertLess(detector.score(second)[0], detector.threshold)
+        second["dob"] = "1981-01-01"
+        self.assertGreater(detector.score(second)[0], detector.threshold)
+
     def test_alternating_links_promote_prior_members_only_with_corroboration(self):
         detector = Detector(threshold=.4, cluster_threshold=.7)
         chain = [row(str(i), i, str(i), "1980-01-01", device, str(i), payout)

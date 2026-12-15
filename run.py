@@ -13,7 +13,10 @@ def profile(row):
 
 
 def compatible(a, b):
-    x, y = a.split(), b.split()
+    def tokens(name):
+        return [t[0] if len(t) == 2 and t[0].isalpha() and t[1] == "." else t
+                for t in name.split()]
+    x, y = tokens(a), tokens(b)
     return bool(x and y and len(x) == len(y) and all(
         u == v or (min(len(u), len(v)) == 1 and u[0] == v[0])
         for u, v in zip(x, y)))
@@ -92,7 +95,6 @@ class Detector:
                           for k in distinct)
             if elapsed <= 86400:
                 score += 0.10
-        score = round(min(score, 0.99), 4)
         evidence = []
         # Most recent distinct observation per field, retaining bounded replay size.
         for f in FIELDS:
@@ -103,6 +105,17 @@ class Detector:
                                  "elapsed_seconds": int((datetime.fromisoformat(row["ts"]) -
                                       datetime.fromisoformat(self.rows[k]["ts"])).total_seconds())})
         bridges = self.bridge_support(row, hits)
+        if bridges:
+            score += 0.25
+        elif phone_profiles and not distinct:
+            # Separate a new profile on a recently shared phone from a known retry.
+            known_retry = any(retry(row, self.rows[k]) for _, k in hits)
+            recent = any((datetime.fromisoformat(row["ts"]) -
+                          datetime.fromisoformat(self.rows[k]["ts"])).total_seconds() <= 3600
+                         for k in phone)
+            if recent and not known_retry:
+                score += 0.10
+        score = round(min(score, 0.99), 4)
         for middle, end in bridges:
             linked.update((middle, end))
         if bridges:
