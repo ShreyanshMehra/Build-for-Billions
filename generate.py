@@ -86,15 +86,18 @@ def generate(split, root):
     # Independent honest stream; all honest journeys use the same field generators.
     rng = random.Random(seed+100000)
     used = 0
+    borrowed_handsets = []
     while used < honest_n:
         p = person()
+        borrowed_handsets.append(p["device_id"])
         t = rng.randrange(0, 59*86400)
         kind = ["borrowed_phone", "sim_change", "payout_change", "name_variation", "timing"][used % 5]
         add(p, t, kind)
         used += 1
         if used >= honest_n: break
         q = p.copy()
-        if kind == "borrowed_phone": q["device_id"] = person()["device_id"]
+        if kind == "borrowed_phone":
+            q["device_id"] = rng.choice(borrowed_handsets[:-1]) if len(borrowed_handsets) > 1 else person()["device_id"]
         elif kind == "sim_change": q["sim_hash"] = token("sim")
         elif kind == "payout_change": q["payout_account_hash"] = token("account")
         elif kind == "name_variation": q["name"] = p["name"][0]+". "+p["name"].split()[-1]
