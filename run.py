@@ -1,0 +1,171 @@
+"""Chronological, label-free application scoring and supported group tracking."""
+import argparse
+import csv
+import json
+from collections import defaultdict
+from datetime import datetime
+
+FIELDS = ("payout_account_hash", "device_id", "sim_hash")
+
+
+def profile(row):
+    return (" ".join(row["name"].lower().split()), row["dob"])
+
+
+def compatible(a, b):
+    x, y = a.split(), b.split()
+    return bool(x and y and len(x) == len(y) and all(
+        u == v or (min(len(u), len(v)) == 1 and u[0] == v[0])
+        for u, v in zip(x, y)))
+
+
+def retry(a, b):
+    p, q = profile(a), profile(b)
+    if p == q:
+        return 2
+    if p[1] == q[1] and compatible(p[0], q[0]):
+        return 1
+    return 0
+
+
+class Detector:
+    def __init__(self, threshold=0.65, cluster_threshold=0.60):
+        self.index = {f: defaultdict(list) for f in FIELDS}
+        self.rows = {}
+        self.parent = {}
+        self.rings = {}
+        self.threshold = threshold
+        self.cluster_threshold = cluster_threshold
+
+    def root(self, k):
+        while self.parent[k] != k:
+            k = self.parent[k]
+        return k
+
+    def score(self, row):
+        hits = []
+        for f in FIELDS:
+            for old in self.index[f][row[f]]:
+                hits.append((f, old))
+        payout = [old for f, old in hits if f == FIELDS[0]]
+        distinct = [old for old in payout if retry(row, self.rows[old]) == 0]
+        possible = [old for old in payout if retry(row, self.rows[old]) == 1]
+        phone = {old for f, old in hits if f != FIELDS[0]}
+        linked = set(distinct)
+        # A handset/SIM observation needs support from a separate profile event.
+        phone_profiles = {profile(self.rows[k]) for k in phone
+                          if retry(row, self.rows[k]) == 0}
+        if len(phone_profiles) >= 2 or (distinct and any(k not in distinct for k in phone)):
+            linked.update(k for k in phone if retry(row, self.rows[k]) == 0)
+        score = 0.10
+        if distinct:
+            score += 0.57
+        elif possible:
+            score += 0.08
+        if phone:
+            score += 0.05
+        if len(phone_profiles) >= 2:
+            score += 0.25
+        if distinct and any(k not in distinct for k in linked):
+            score += 0.12
+        if distinct:
+            elapsed = min((datetime.fromisoformat(row["ts"]) -
+                           datetime.fromisoformat(self.rows[k]["ts"])).total_seconds()
+                          for k in distinct)
+            if elapsed <= 86400:
+                score += 0.10
+        score = round(min(score, 0.99), 4)
+        evidence = []
+        # Most recent distinct observation per field, retaining bounded replay size.
+        for f in FIELDS:
+            matching = [k for field, k in hits if field == f]
+            if matching:
+                k = matching[-1]
+                evidence.append({"field": f, "prior_application_id": k,
+                                 "elapsed_seconds": int((datetime.fromisoformat(row["ts"]) -
+                                      datetime.fromisoformat(self.rows[k]["ts"])).total_seconds())})
+        roots = sorted({self.root(k) for k in linked})
+        cluster = round(min(0.99, 0.40 + 0.25 * bool(distinct) +
+                            0.20 * (len(linked) >= 2) +
+                            0.12 * (len(roots) >= 2)), 4) if linked else 0.0
+        return score, linked, roots, cluster, evidence
+
+    def batch(self, batch):
+        decisions = [(row, self.score(row)) for row in batch]
+        events = []
+        for row, (score, linked, roots, cluster, evidence) in decisions:
+            key = row["application_id"]
+            self.rows[key] = row
+            self.parent[key] = key
+            merges = []
+            # Resolve roots again since earlier batch members may have joined them.
+            current = {self.root(k) for k in roots}
+            ring = None
+            if linked and cluster >= self.cluster_threshold:
+                members = current | {key}
+                flagged = sorted((self.rings[r] for r in current if r in self.rings),
+                                 key=lambda x: x[0])
+                retained = flagged[0] if flagged else ((row["ts"], key), "R_" + key)
+                # Anchor a newly flagged group to its earliest supported arrival.
+                if not flagged:
+                    earliest = min((self.rows[k]["ts"], k) for k in linked)
+                    retained = (earliest, "R_" + earliest[1])
+                ring = retained[1]
+                for item in flagged[1:]:
+                    merges.append({"retired_id": item[1], "retained_id": ring})
+                for r in current:
+                    self.rings.pop(r, None)
+                root = min(members)
+                for r in members:
+                    self.parent[r] = root
+                self.rings[root] = retained
+            events.append({"application_id": key, "ts": row["ts"], "fraud_score": score,
+                           "review": score >= self.threshold, "candidate_id": "C_" + min(roots) if roots else None,
+                           "ring_id": ring, "cluster_score": cluster, "evidence": evidence, "merges": merges})
+        for row in batch:
+            for f in FIELDS:
+                self.index[f][row[f]].append(row["application_id"])
+        return events
+
+    def membership(self, key):
+        item = self.rings.get(self.root(key))
+        return item[1] if item else ""
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--events")
+    parser.add_argument("--config", help="Frozen JSON threshold settings")
+    args = parser.parse_args()
+    with open(args.input, encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+    rows.sort(key=lambda r: (datetime.fromisoformat(r["ts"]), r["application_id"]))
+    settings = {}
+    if args.config:
+        with open(args.config, encoding="utf-8") as f:
+            settings = json.load(f)
+    detector = Detector(**settings)
+    events = []
+    i = 0
+    while i < len(rows):
+        j = i + 1
+        while j < len(rows) and datetime.fromisoformat(rows[j]["ts"]) == datetime.fromisoformat(rows[i]["ts"]):
+            j += 1
+        events.extend(detector.batch(rows[i:j]))
+        i = j
+    with open(args.output, "w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["application_id", "fraud_score", "ring_id"])
+        for event in events:
+            key = event["application_id"]
+            writer.writerow([key, f'{event["fraud_score"]:.4f}', detector.membership(key)])
+    if args.events:
+        with open(args.events, "w", encoding="utf-8") as f:
+            for event in events:
+                f.write(json.dumps(event, ensure_ascii=False) + "\n")
+
+
+if __name__ == "__main__":
+    main()

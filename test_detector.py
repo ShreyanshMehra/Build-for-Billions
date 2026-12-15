@@ -1,0 +1,42 @@
+import unittest
+from run import Detector
+
+
+def row(key, day, name, dob, device, sim, payout):
+    return dict(application_id=key, ts=f"2026-01-{day:02d}T00:00:00",
+                name=name, dob=dob, device_id=device, sim_hash=sim,
+                payout_account_hash=payout)
+
+
+class DetectorTests(unittest.TestCase):
+    def test_batch_and_replay(self):
+        detector = Detector()
+        a = row("A", 1, "Alice Das", "1980-01-01", "d", "s", "p")
+        b = row("B", 1, "Bina Rao", "1981-01-01", "e", "t", "p")
+        first = detector.batch([a, b])
+        self.assertEqual([e["fraud_score"] for e in first], [.1, .1])
+        self.assertEqual(detector.membership("A"), "")
+        c = row("C", 2, "Chitra Rao", "1982-01-01", "f", "u", "p")
+        event = detector.batch([c])[0]
+        self.assertTrue(event["review"])
+        self.assertEqual(event["ring_id"], "R_A")
+        self.assertEqual(detector.membership("A"), "R_A")
+        self.assertIsNone(first[0]["ring_id"])
+        self.assertEqual(event["evidence"][0]["elapsed_seconds"], 86400)
+
+    def test_shared_handset_and_retry(self):
+        detector = Detector()
+        a = row("A", 1, "Alice Das", "1980-01-01", "d", "s", "p")
+        b = row("B", 2, "Bina Rao", "1981-01-01", "d", "s", "q")
+        c = row("C", 3, "Alice Das", "1980-01-01", "x", "y", "p")
+        detector.batch([a])
+        event = detector.batch([b])[0]
+        self.assertFalse(event["review"])
+        self.assertIsNone(event["ring_id"])
+        event = detector.batch([c])[0]
+        self.assertFalse(event["review"])
+        self.assertIsNone(event["ring_id"])
+
+
+if __name__ == "__main__":
+    unittest.main()
