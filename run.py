@@ -36,6 +36,13 @@ def retry(a, b):
     return 0
 
 
+def stable_partial_retry(row, prior):
+    name, dob = profile(row)
+    old_name, old_dob = profile(prior)
+    return (dob == old_dob and prior["sim_hash"] == row["sim_hash"]
+            and (old_name in name.split() or name in old_name.split()))
+
+
 class Detector:
     def __init__(self, threshold=0.65, cluster_threshold=0.60):
         self.index = {f: defaultdict(list) for f in FIELDS}
@@ -132,6 +139,32 @@ class Detector:
                    retry(row, self.rows[k]) == 0 for k in self.index["sim_hash"][row["sim_hash"]]):
                 score += 0.16
         score = round(min(score, 0.99), 4)
+        # A shortened name with the same birth date, payout and SIM is consistent
+        # with a retry. Apply only to individual review, preserving the graph.
+        if payout and all(retry(row, self.rows[k]) or stable_partial_retry(row, self.rows[k]) for k in payout):
+            if any(self.rows[k]["sim_hash"] == row["sim_hash"] for k in payout):
+                score = min(score, .18)
+        if payout and phone_profiles and any(retry(row, self.rows[k]) == 2 for k in payout):
+            prior_sims = {self.rows[k]["sim_hash"] for k in payout}
+            if len(prior_sims) >= 2 and row["sim_hash"] not in prior_sims:
+                score = max(score, .32)
+        if bridges and score < .26 and not payout:
+            # A desk connection is more specific when the linked payout has
+            # already crossed devices and profiles, and the desk use is recent.
+            now = datetime.fromisoformat(row["ts"])
+            for (middle_id, end_id), fields in bridges.items():
+                if fields != ("device_id", "payout_account_hash"):
+                    continue
+                middle, end = self.rows[middle_id], self.rows[end_id]
+                age = (now - datetime.fromisoformat(middle["ts"])).total_seconds()
+                if age <= 30 * 3600 and middle["device_id"] != end["device_id"]:
+                    # Scale this recency evidence by current desk traffic.
+                    recent_accounts = {self.rows[k]["payout_account_hash"]
+                                       for k in self.index["device_id"][row["device_id"]]
+                                       if (now - datetime.fromisoformat(self.rows[k]["ts"])).total_seconds() <= 86400}
+                    if len(recent_accounts) <= 2:
+                        score = max(score, .26)
+                    break
         for middle, end in bridges:
             linked.update((middle, end))
         if bridges:
