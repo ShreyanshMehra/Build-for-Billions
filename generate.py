@@ -10,8 +10,8 @@ from pathlib import Path
 FIELDS = "application_id ts name dob pin_code device_id sim_hash payout_account_hash ifsc amount channel".split()
 FAMILIES = ["payout_convergence", "shared_handset", "overlapping_links", "late_connection"]
 SETTINGS = {
-    "development": (200, 750, 4000, False),
-    "validation": (200, 750, 4000, False),
+    "development": (200, 750, 4050, False),
+    "validation": (200, 750, 4050, False),
     "submission": (250, 750, 4000, True),
     "lower": (100, 250, 4650, True),
     "higher": (100, 1500, 3400, True),
@@ -123,3 +123,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     for split in SETTINGS if args.split == "all" else [args.split]:
         generate(split, args.output)
+
