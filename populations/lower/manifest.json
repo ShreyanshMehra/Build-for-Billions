@@ -1,0 +1,25 @@
+{
+  "split": "lower",
+  "seed": 4801,
+  "generator_version": "1.0",
+  "settings": {
+    "ring": 100,
+    "lookalike": 250,
+    "ordinary": 4650,
+    "days": 60
+  },
+  "row_count": 5000,
+  "ring_count": 20,
+  "allowed_families": [
+    "payout_convergence",
+    "shared_handset",
+    "overlapping_links",
+    "late_connection"
+  ],
+  "paired_population_id": "sharing-pair",
+  "hashes": {
+    "applications.csv": "1f55c5baf92f4f91042a4a532eb18dbfaec69bc1f6f09855e72b57f6626a2d26",
+    "labels.csv": "fba34473e97d0e8bc8b54fc5450be94a7202e47dd66d8061c7b7d269e01eb796",
+    "journeys.csv": "1685d18ae34f6a63cff741c72e16086457ecbda264b2cda7f1fdd2f6678dd3a0"
+  }
+}
