@@ -40,6 +40,7 @@ class Detector:
     def __init__(self, threshold=0.65, cluster_threshold=0.60):
         self.index = {f: defaultdict(list) for f in FIELDS}
         self.rows = {}
+        self.device_accounts = defaultdict(set)
         self.parent = {}
         self.rings = {}
         self.threshold = threshold
@@ -67,6 +68,12 @@ class Detector:
                         continue
                     support.setdefault((middle_id, end_id), (field, other_field))
         return support
+
+    def handset_weight(self, device):
+        # The first three distinct destinations receive full weight. Count only
+        # destinations observed before the current timestamp batch.
+        degree = len(self.device_accounts.get(device, ()))
+        return 1.0 / max(1, degree - 2)
 
     def score(self, row):
         hits = []
@@ -109,13 +116,18 @@ class Detector:
                                       datetime.fromisoformat(self.rows[k]["ts"])).total_seconds())})
         bridges = self.bridge_support(row, hits)
         if bridges:
-            score += 0.25
+            # The middle application carries the handset on either side of the
+            # path. An independent SIM path keeps its full contribution.
+            weight = max(self.handset_weight(self.rows[middle]["device_id"])
+                         if "device_id" in fields else 1.0
+                         for (middle, _), fields in bridges.items())
+            score += 0.25 * weight
         elif phone_profiles and not distinct and not any(retry(row, self.rows[k]) for _, k in hits):
             # Handset reuse alone is common. Scale its contribution gradually
             # by distinct payout destinations; retries add no extra destinations.
             accounts = {self.rows[k][FIELDS[0]] for k in self.index["device_id"][row["device_id"]]
                         if retry(row, self.rows[k]) == 0}
-            score += 0.02 * min(8, len(accounts))
+            score += 0.02 * min(8, len(accounts)) * self.handset_weight(row["device_id"])
             if any(self.rows[k]["device_id"] != row["device_id"] and
                    retry(row, self.rows[k]) == 0 for k in self.index["sim_hash"][row["sim_hash"]]):
                 score += 0.16
@@ -170,6 +182,7 @@ class Detector:
                            "review": score >= self.threshold, "candidate_id": "C_" + min(roots) if roots else None,
                            "ring_id": ring, "cluster_score": cluster, "evidence": evidence, "merges": merges})
         for row in batch:
+            self.device_accounts[row["device_id"]].add(row["payout_account_hash"])
             for f in FIELDS:
                 self.index[f][row[f]].append(row["application_id"])
         return events

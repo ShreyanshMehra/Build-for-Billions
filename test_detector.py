@@ -9,6 +9,16 @@ def row(key, day, name, dob, device, sim, payout):
 
 
 class DetectorTests(unittest.TestCase):
+    def test_busy_device_bridge_remains_visible_below_review_threshold(self):
+        d = Detector(.25, .7)
+        for i in range(1, 7):
+            d.batch([row(str(i), i, str(i), "1970-01-01", "desk", str(i), str(i))])
+        d.batch([row("7", 7, "Seven", "1971-01-01", "other", "7", "1")])
+        event = d.batch([row("8", 8, "Eight", "1972-01-01", "desk", "8", "8")])[0]
+        self.assertFalse(event["review"])
+        self.assertTrue(event["ring_id"])
+        self.assertTrue(any("supporting_field" in link for link in event["evidence"]))
+
     def test_family_handset_and_surname_first_retry(self):
         d = Detector(.25, .70)
         for i, name in enumerate(("Anu Das", "Bina Das", "Chitra Das"), 1):
