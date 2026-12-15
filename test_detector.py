@@ -9,6 +9,15 @@ def row(key, day, name, dob, device, sim, payout):
 
 
 class DetectorTests(unittest.TestCase):
+    def test_alternating_links_promote_prior_members_only_with_corroboration(self):
+        detector = Detector(threshold=.4, cluster_threshold=.7)
+        chain = [row(str(i), i, str(i), "1980-01-01", device, str(i), payout)
+                 for i, (device, payout) in enumerate(
+                     [("x", "a"), ("x", "b"), ("y", "b"), ("y", "c")], 1)]
+        decisions = [detector.batch([r])[0] for r in chain]
+        self.assertEqual([e["ring_id"] for e in decisions], [None, None, "R_1", "R_1"])
+        self.assertEqual({detector.membership(str(i)) for i in range(1, 5)}, {"R_1"})
+
     def test_batch_and_replay(self):
         detector = Detector()
         a = row("A", 1, "Alice Das", "1980-01-01", "d", "s", "p")

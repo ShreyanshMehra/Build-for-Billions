@@ -42,6 +42,24 @@ class Detector:
             k = self.parent[k]
         return k
 
+    def bridge_support(self, row, hits):
+        """Find observed three-profile paths with a payout edge and a device/SIM edge."""
+        support = {}
+        for field, middle_id in hits:
+            middle = self.rows[middle_id]
+            if retry(row, middle):
+                continue
+            opposite = FIELDS[1:] if field == FIELDS[0] else FIELDS[:1]
+            for other_field in opposite:
+                if row[other_field] == middle[other_field]:
+                    continue
+                for end_id in self.index[other_field][middle[other_field]]:
+                    end = self.rows[end_id]
+                    if end[field] == middle[field] or retry(end, middle) or retry(end, row):
+                        continue
+                    support.setdefault((middle_id, end_id), (field, other_field))
+        return support
+
     def score(self, row):
         hits = []
         for f in FIELDS:
@@ -84,10 +102,22 @@ class Detector:
                 evidence.append({"field": f, "prior_application_id": k,
                                  "elapsed_seconds": int((datetime.fromisoformat(row["ts"]) -
                                       datetime.fromisoformat(self.rows[k]["ts"])).total_seconds())})
+        bridges = self.bridge_support(row, hits)
+        for middle, end in bridges:
+            linked.update((middle, end))
+        if bridges:
+            (middle, end), (field, other_field) = next(iter(bridges.items()))
+            evidence.append({"field": field, "prior_application_id": middle,
+                             "elapsed_seconds": int((datetime.fromisoformat(row["ts"]) -
+                                  datetime.fromisoformat(self.rows[middle]["ts"])).total_seconds()),
+                             "supporting_field": other_field, "supporting_application_id": end})
         roots = sorted({self.root(k) for k in linked})
         cluster = round(min(0.99, 0.40 + 0.25 * bool(distinct) +
                             0.20 * (len(linked) >= 2) +
                             0.12 * (len(roots) >= 2)), 4) if linked else 0.0
+        if bridges:
+            # Three distinct profiles supported by two independent entity types.
+            cluster = max(cluster, 0.40 + 0.20 + 0.12)
         return score, linked, roots, cluster, evidence
 
     def batch(self, batch):
