@@ -19,7 +19,7 @@ Submission has 20 rings across four families. All values are fictional.
 | Observation period | 60 days | Plan design | Try 30 and 90 days |
 | Population | 5,000 applications | [Starter kit](https://buildforbillions.truebalance.net/starter-kit.zip) contract | Check larger replay for latency |
 | Submission mix | 250 ring, 750 lookalike, 4,000 ordinary applications | Experimental plan | Paired sharing tests |
-| Development and validation mix | 200 ring, 750 lookalike, 4,000 ordinary applications | Independent experimental calibration | Compare split metrics |
+| Development and validation mix | 200 ring, 750 lookalike, 4,050 ordinary applications | Independent experimental calibration | Compare split metrics |
 | Paired mix | 100 ring each, 250 or 1,500 lookalikes | Experimental sharing stress | Compare paired outcomes |
 | Rings | 20 per population | Plan design | Vary ring sizes and family mix |
 | Link spacing | 120 seconds | Experimental burst timing | Vary spacing and compare recall |
@@ -37,3 +37,4 @@ context is available from the [RBI](https://www.rbi.org.in/Scripts/BS_ViewMasDir
 and [Google Play](https://support.google.com/googleplay/android-developer/answer/9876821).
 Sensitivity checks listed here describe proposed experiments unless separately
 reported in evaluation results.
+
