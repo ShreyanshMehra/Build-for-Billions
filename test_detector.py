@@ -9,6 +9,14 @@ def row(key, day, name, dob, device, sim, payout):
 
 
 class DetectorTests(unittest.TestCase):
+    def test_partial_name_requires_matching_payout_sim_and_birth_date(self):
+        detector = Detector(.22, .7)
+        first = row("1", 1, "Anju Roy", "1984-03-03", "home", "sim", "payout")
+        detector.batch([first])
+        retry = dict(first, application_id="2", name="Anju", device_id="desk")
+        self.assertLess(detector.score(retry)[0], .22)
+        self.assertGreaterEqual(detector.score(dict(retry, sim_hash="new"))[0], .22)
+
     def test_busy_device_bridge_remains_visible_below_review_threshold(self):
         d = Detector(.25, .7)
         for i in range(1, 7):
