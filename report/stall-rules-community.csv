@@ -1,0 +1,13 @@
+seed,share,model,honest_reviews,caught,rings_alerted
+205001,0.05,Detector,6,118,20
+205001,0.05,OutreachDetector,2,100,20
+205001,0.35,Detector,52,111,20
+205001,0.35,OutreachDetector,3,99,20
+205002,0.05,Detector,26,122,20
+205002,0.05,OutreachDetector,5,106,20
+205002,0.35,Detector,81,114,20
+205002,0.35,OutreachDetector,2,100,20
+205003,0.05,Detector,21,123,20
+205003,0.05,OutreachDetector,2,102,20
+205003,0.35,Detector,70,116,20
+205003,0.35,OutreachDetector,6,102,20
