@@ -1,5 +1,6 @@
 """Frozen fourth-generator experiment. Run from the repository root."""
 from collections import defaultdict
+import argparse
 import json
 from pathlib import Path
 import tempfile
@@ -11,12 +12,18 @@ from market_generator import population
 from transfer_test import write
 
 
-def benchmark(folder):
+def benchmark(folder, adjusted=False):
     model = joblib.load(MODEL)
     cuts = json.loads(SETTINGS.read_text())
     cuts["deployed_rules"] = json.loads(Path("thresholds.json").read_text())["threshold"]
+    seeds = range(173001,173011)
+    if adjusted:
+        from stall_ranker import ADJUSTED, CUTOFFS, inputs
+        revised = joblib.load(ADJUSTED)
+        cuts.update(json.loads(CUTOFFS.read_text()))
+        seeds = range(182001,182011)
     jobs = []
-    for seed in range(173001,173011):
+    for seed in seeds:
         for share in (.10,.45):
             rows, truth, assisted = population(seed,share)
             ids,x,rings = replay(rows)
@@ -26,9 +33,13 @@ def benchmark(folder):
             assert all(control[k]["ring_id"]==r and control[k]["fraud_score"]==s
                        for k,r,s in zip(ids,rings,x[:,-3],strict=True))
             path = folder/f"{seed}-{share}.csv"
-            write(path,("application_id","rules","tree","ring_id"),
-                  (dict(application_id=k,rules=s,tree=t,ring_id=r)
-                   for k,s,t,r in zip(ids,x[:,-3],model.predict_proba(x)[:,1],rings,strict=True)))
+            values = model.predict_proba(x)[:,1]
+            predictions = [dict(application_id=k,rules=s,tree=t,ring_id=r)
+                           for k,s,t,r in zip(ids,x[:,-3],values,rings,strict=True)]
+            if adjusted:
+                for row, probability in zip(predictions,revised.predict_proba(inputs(x))[:,1],strict=True):
+                    row["adjusted"] = probability
+            write(path,predictions[0].keys(),predictions)
             jobs.append((path,truth,assisted,seed,share))
     results = []
     for path,truth,assisted,seed,share in jobs:
@@ -41,7 +52,7 @@ def benchmark(folder):
                 groups[truth[k]].append(k)
         labels = [dict(application_id=k,ring_id=str(v)) for k,v in truth.items()]
         for name,cut in cuts.items():
-            score = "rules" if name=="deployed_rules" else name
+            score = {"deployed_rules":"rules","tree_recalibrated":"tree"}.get(name,name)
             reviewed = {r["application_id"] for r in pred if float(r[score])>=cut}
             honest = reviewed-truth.keys()
             assisted_honest = assisted-truth.keys()
@@ -54,6 +65,10 @@ def benchmark(folder):
 
 
 if __name__=="__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--adjusted",action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as directory:
-        data = benchmark(Path(directory))
-    write(Path("report/market-tree.csv"),data[0].keys(),data)
+        data = benchmark(Path(directory),args.adjusted)
+    filename = "stall-tree.csv" if args.adjusted else "market-tree.csv"
+    write(Path("report")/filename,data[0].keys(),data)
