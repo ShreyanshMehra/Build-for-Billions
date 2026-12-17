@@ -25,12 +25,29 @@ def score(rows):
         events.extend(live.batch(batch))
         investigation.batch([dict(r, device_id=("visit", r["application_id"]))
                              if r["device_id"] in shared else r for r in batch])
+    # Refine existing rings only when at least two members still connect
+    # through the retained evidence. Preserve single-handset-only candidates
+    # when the data provide no supported partition.
+    retained = defaultdict(lambda: defaultdict(int))
+    for event in events:
+        key = event["application_id"]
+        original, clean = live.membership(key), investigation.membership(key)
+        if original and clean:
+            retained[original][clean] += 1
+    supported = {ring: {part for part, n in parts.items() if n >= 2}
+                 for ring, parts in retained.items()}
     before, after = [], []
+    part_ids = {}
     for event in events:
         key = event["application_id"]
         original = dict(application_id=key, fraud_score=event["fraud_score"], ring_id=live.membership(key))
         before.append(original)
-        after.append(dict(original, ring_id=investigation.membership(key)))
+        ring = original["ring_id"]
+        if supported.get(ring):
+            clean = investigation.membership(key)
+            ring = (part_ids.setdefault((ring, clean), f"partition_{len(part_ids)+1}")
+                    if clean in supported[ring] else "")
+        after.append(dict(original, ring_id=ring))
     return before, after
 
 
